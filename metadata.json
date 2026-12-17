@@ -1,0 +1,8 @@
+{
+  "name": "VibeDock",
+  "description": "Màn hình trang chủ tương tác và trình quản trị các dự án vibe code: khởi chạy qua terminal, mở link, chạy exe, tìm kiếm nhanh bằng phím tắt và theo dõi trạng thái hoạt động.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

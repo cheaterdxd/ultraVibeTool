@@ -1,0 +1,185 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    // Pillar 2: Validation Blueprint for VibeProject (synchronized verbatim with firebase-blueprint.json)
+    function isValidProject(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'description', 'launchType', 'target',
+          'workingDir', 'args', 'port', 'category', 'icon',
+          'status', 'pinned', 'launchCount', 'lastLaunchedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'description', 'launchType', 'target',
+          'workingDir', 'args', 'port', 'category', 'icon',
+          'status', 'pinned', 'launchCount', 'lastLaunchedAt',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.description is string
+        && data.description.size() <= 240
+        && data.launchType is string
+        && data.launchType in ['terminal', 'link', 'exe']
+        && data.target is string
+        && data.target.size() >= 1
+        && data.target.size() <= 500
+        && data.workingDir is string
+        && data.workingDir.size() <= 300
+        && data.args is string
+        && data.args.size() <= 300
+        && data.port is string
+        && data.port.size() <= 5
+        && data.port.matches('^$|^[0-9]{1,5}$')
+        && data.category is string
+        && data.category in ['Web App', 'AI Tool', 'Desktop', 'CLI / Script', 'API']
+        && data.icon is string
+        && data.icon in ['terminal', 'globe', 'cpu', 'code', 'layers', 'zap', 'folder', 'box']
+        && data.status is string
+        && data.status in ['running', 'idle', 'error', 'starting']
+        && data.pinned is bool
+        && data.launchCount is int
+        && data.launchCount >= 0
+        && data.launchCount <= 1000000
+        && data.lastLaunchedAt is string
+        && data.lastLaunchedAt.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Pillar 2: Validation Blueprint for ActivityLog (synchronized verbatim with firebase-blueprint.json)
+    function isValidLog(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'projectName', 'launchType', 'action', 'detail', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'projectName', 'launchType', 'action', 'detail', 'createdAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.ownerId == userId
+        && data.projectId is string
+        && isValidId(data.projectId)
+        && data.projectName is string
+        && data.projectName.size() >= 1
+        && data.projectName.size() <= 80
+        && data.launchType is string
+        && data.launchType in ['terminal', 'link', 'exe']
+        && data.action is string
+        && data.action in ['start', 'stop', 'open', 'copy', 'script', 'error']
+        && data.detail is string
+        && data.detail.size() >= 1
+        && data.detail.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow get: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(projectId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isOwner(userId)
+        && isValidId(userId)
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(projectId)
+        && isValidProject(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(projectId)
+        && isValidProject(incoming(), userId)
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Edit project metadata & launch settings
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'launchType', 'target', 'workingDir',
+            'args', 'port', 'category', 'icon', 'status', 'pinned', 'updatedAt'
+          ]) ||
+          // Action: Launch or change runtime status
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'launchCount', 'lastLaunchedAt', 'updatedAt'
+          ]) ||
+          // Action: Toggle pin
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'pinned', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(projectId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /users/{userId}/logs/{logId} {
+      allow get: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(logId)
+        && existing().ownerId == request.auth.uid;
+
+      allow list: if isOwner(userId)
+        && isValidId(userId)
+        && resource.data.ownerId == request.auth.uid;
+
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(logId)
+        && isValidLog(incoming(), userId)
+        && incoming().createdAt == request.time;
+
+      // Append-only audit logs cannot be modified
+      allow update: if false;
+
+      allow delete: if isOwner(userId)
+        && isValidId(userId)
+        && isValidId(logId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}

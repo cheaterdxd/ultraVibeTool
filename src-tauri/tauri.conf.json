@@ -1,0 +1,38 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "VibeDock",
+  "version": "0.1.0",
+  "identifier": "dev.vibedock.launcher",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:3000",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "macOSPrivateApi": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "VibeDock",
+        "width": 1240,
+        "height": 820,
+        "minWidth": 360,
+        "minHeight": 112,
+        "center": true,
+        "resizable": true,
+        "decorations": true,
+        "transparent": true,
+        "alwaysOnTop": false,
+        "shadow": true
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all"
+  }
+}
